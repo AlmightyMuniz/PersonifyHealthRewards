@@ -1,0 +1,23 @@
+services:
+  personify:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: personify-health-rewards
+    platform: linux/amd64
+    restart: unless-stopped
+    shm_size: "2gb"
+    ports:
+      - "${NOVNC_PORT:-6080}:6080"
+    environment:
+      - TZ=${TZ:-America/New_York}
+      - CRON_SCHEDULE=${CRON_SCHEDULE:-0 9 * * *}
+      - SCHEDULE_WINDOW_START=${SCHEDULE_WINDOW_START:-}
+      - SCHEDULE_JITTER_MINUTES=${SCHEDULE_JITTER_MINUTES:-15}
+      - RUN_ON_START=${RUN_ON_START:-false}
+      - LOGIN_MODE=${LOGIN_MODE:-false}
+      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
+      - DATA_DIR=${DATA_DIR:-/data}
+      - CONFIG_PATH=${CONFIG_PATH:-/data/config.yaml}
+    volumes:
+      - ./data:/data

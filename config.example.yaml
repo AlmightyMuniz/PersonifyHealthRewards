@@ -1,0 +1,131 @@
+# Personify Health Automation Configuration
+# Tailored to app.personifyhealth.com DOM structure.
+# Edit ./data/config.yaml to customize trackers or update selectors if the site changes.
+
+portal:
+  base_url: "https://app.personifyhealth.com"
+  home_url: "https://app.personifyhealth.com/#/home"
+  login_url_indicators:
+    - "login.personifyhealth.com"
+    - "login"
+    - "signin"
+    - "sso"
+    - "auth"
+    - "okta"
+    - "microsoftonline"
+    - "onelogin"
+
+timing:
+  min_delay_sec: 1.2
+  max_delay_sec: 3.0
+  page_load_timeout_ms: 30000
+  action_timeout_ms: 10000
+
+activities:
+  daily_cards:
+    enabled: true
+    url: "https://app.personifyhealth.com/#/home"
+    max_cards: 6
+    card_container_selectors:
+      - "genesis-frontend-board-card"
+    # Only click buttons that are NOT already marked .is-completed
+    complete_button_selectors:
+      - "button#daily-card-completed-btn:not(.is-completed)"
+      - "button.v-icon-button:not(.is-completed)"
+      - "button:has-text('Got it')"
+      - "button:has-text('Complete')"
+      - "button:has-text('Done')"
+      - "button:has-text('Yes')"
+      - "button:has-text('No')"
+    next_card_selectors:
+      - "button[aria-label*='next card' i]"
+      - "[id^='vpg-pagination-btn-forward-boards-']"
+
+  trackers:
+    enabled: true
+    url: "https://app.personifyhealth.com/#/healthyhabits"
+    # All 12 solo trackers discovered on your portal.
+    # Change action to "skip" for any tracker you don't want automated.
+    rules:
+      - match: "Mindful Minute"
+        action: "yes"
+      - match: "Be Kind"
+        action: "yes"
+      - match: "Wake Up with Water"
+        action: "yes"
+      - match: "Go Green"
+        action: "yes"
+      - match: "Stairs"
+        action: "yes"
+      - match: "Start the Day Right"
+        action: "yes"
+      - match: "Daily Plank Challenge"
+        action: "yes"
+      # Sleep: logs 7h 30m - 8h 15m (>7h earns bonus sleep points)
+      - match: "Get Some Sleep"
+        action: "sleep"
+        min_hours: 7
+        max_hours: 8
+        min_minutes: 30
+        max_minutes: 55
+      # Mood: clicks "happy" (#mood-icon-button-5-id)
+      - match: "Track your Mood"
+        action: "mood"
+        selector: "#mood-icon-button-5-id"
+      # Optional numeric trackers (set action: "skip" if you sync a fitness device)
+      - match: "Steps"
+        action: "skip"
+        input_selector: "#healthyhabits-steps"
+        submit_selector: "#track-steps-cmx"
+        value: "10000"
+      - match: "What’s your Weight"
+        action: "skip"
+        input_selector: "#healthyhabits-weightinput"
+        submit_selector: "#track-recognition"
+        value: "170"
+      - match: "Get a Workout"
+        action: "skip"
+
+    card_selectors:
+      - "[id$='-input-container']"
+    yes_button_selectors:
+      - "[id$='-track-yes']"
+      - "button:has-text('Yes')"
+    no_button_selectors:
+      - "[id$='-track-no']"
+      - "button:has-text('No')"
+
+  quizzes:
+    # Daily trivia/quizzes appear inside the Home Daily Cards carousel above.
+    enabled: true
+    url: "https://app.personifyhealth.com/#/home"
+    container_selectors:
+      - "genesis-frontend-board-card:has-text('Quiz')"
+      - "genesis-frontend-board-card:has-text('Trivia')"
+    option_selectors:
+      - "button[role='radio']"
+      - "input[type='radio']"
+      - "[class*='answer'] button"
+      - "[class*='option'] button"
+    submit_selectors:
+      - "button:has-text('Submit')"
+      - "button:has-text('Next')"
+      - "button:has-text('Done')"
+
+  journeys:
+    enabled: true
+    url: "https://app.personifyhealth.com/#/journeys"
+    max_steps: 5
+    active_journey_selectors:
+      - "a.journey-tile"
+    completed_selectors:
+      - "#completion-message-header:has-text('Completed')"
+      - "#come-back-tomorrow-text"
+    checklist_item_selectors:
+      - "[id^='journeyChecklistItem']:not(.is-completed)"
+    step_button_selectors:
+      - "button:has-text('Complete')"
+      - "button:has-text('Continue')"
+      - "button:has-text('Next')"
+      - "button:has-text('Got it')"
+      - "button:has-text('Mark Complete')"
