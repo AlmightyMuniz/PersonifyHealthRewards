@@ -6,6 +6,7 @@ import random
 import time
 from contextlib import contextmanager
 from typing import Iterator
+from urllib.parse import urlparse
 
 from playwright.sync_api import BrowserContext, Page, sync_playwright
 
@@ -51,9 +52,13 @@ def get_or_create_page(context: BrowserContext) -> Page:
 
 def is_login_required(page: Page, cfg: AppConfig) -> bool:
     """Detect whether the current page is showing a login / SSO gate."""
-    url = page.url.lower()
+    parsed = urlparse(page.url.lower())
+    if not parsed.netloc or not parsed.netloc.endswith("app.personifyhealth.com"):
+        return True
+
+    target = f"{parsed.netloc}{parsed.path}"
     indicators = [s.lower() for s in cfg.portal.get("login_url_indicators", [])]
-    if any(ind in url for ind in indicators):
+    if any(ind in target for ind in indicators):
         return True
 
     # Also check for visible password fields as a fallback signal
@@ -65,6 +70,21 @@ def is_login_required(page: Page, cfg: AppConfig) -> bool:
     return False
 
 
+def _is_authenticated_dashboard(page: Page, cfg: AppConfig) -> bool:
+    """Return True only once the authenticated portal UI is visibly rendered."""
+    if is_login_required(page, cfg):
+        return False
+    try:
+        return (
+            page.locator(
+                "#MenuItemHome, genesis-frontend-board-card, #pal-view-all-button, [id^='MenuItem']"
+            )
+            .first.is_visible()
+        )
+    except Exception:
+        return False
+
+
 def interactive_login(cfg: AppConfig, timeout_sec: int = 600) -> bool:
     """Launch a headed browser for the user to complete SSO/2FA login and persist cookies."""
     base_url = cfg.portal.get("base_url", "https://app.personifyhealth.com")
@@ -74,21 +94,25 @@ def interactive_login(cfg: AppConfig, timeout_sec: int = 600) -> bool:
     with open_persistent_context(cfg, headless=False) as context:
         page = get_or_create_page(context)
         page.goto(base_url, wait_until="domcontentloaded")
+        # Let any immediate client-side OIDC redirect settle before polling
+        time.sleep(3.0)
 
         deadline = time.time() + timeout_sec
         while time.time() < deadline:
             time.sleep(2.0)
             try:
-                current_url = page.url.lower()
+                if page.is_closed():
+                    print("[login] Browser window closed before login completed.")
+                    return False
+                if _is_authenticated_dashboard(page, cfg):
+                    print(f"[login] Authenticated session detected at {page.url}")
+                    print("[login] Waiting 5s for cookies/storage to settle before saving...")
+                    time.sleep(5.0)
+                    if _is_authenticated_dashboard(page, cfg):
+                        return True
             except Exception:
-                print("[login] Browser window closed by user.")
-                return True
-
-            if "app.personifyhealth.com" in current_url and not is_login_required(page, cfg):
-                print(f"[login] Authenticated session detected at {page.url}")
-                print("[login] Waiting 5s for cookies/storage to settle before saving...")
-                time.sleep(5.0)
-                return True
+                print("[login] Browser window closed before login completed.")
+                return False
 
         print("[login] Timed out waiting for login completion.")
         return False

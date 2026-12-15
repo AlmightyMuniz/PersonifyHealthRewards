@@ -3,7 +3,7 @@ set -euo pipefail
 
 DATA_DIR="${DATA_DIR:-/data}"
 CONFIG_PATH="${CONFIG_PATH:-${DATA_DIR}/config.yaml}"
-SESSION_MARKER="${DATA_DIR}/.session_initialized"
+SESSION_MARKER="${DATA_DIR}/.session_v2"
 
 mkdir -p "${DATA_DIR}/browser_profile" "${DATA_DIR}/screenshots"
 
