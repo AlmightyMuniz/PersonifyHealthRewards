@@ -75,11 +75,15 @@ def _is_authenticated_dashboard(page: Page, cfg: AppConfig) -> bool:
     if is_login_required(page, cfg):
         return False
     try:
+        parsed = urlparse(page.url.lower())
+        if parsed.fragment.startswith("/"):
+            return True
         return (
             page.locator(
-                "#MenuItemHome, genesis-frontend-board-card, #pal-view-all-button, [id^='MenuItem']"
-            )
-            .first.is_visible()
+                "#MenuItemHome:visible, genesis-frontend-board-card:visible, "
+                "#pal-view-all-button:visible, [id^='MenuItem']:visible"
+            ).count()
+            > 0
         )
     except Exception:
         return False
@@ -97,6 +101,8 @@ def interactive_login(cfg: AppConfig, timeout_sec: int = 600) -> bool:
         # Let any immediate client-side OIDC redirect settle before polling
         time.sleep(3.0)
 
+        last_logged_url = ""
+        last_log_time = 0.0
         deadline = time.time() + timeout_sec
         while time.time() < deadline:
             time.sleep(2.0)
@@ -104,6 +110,14 @@ def interactive_login(cfg: AppConfig, timeout_sec: int = 600) -> bool:
                 if page.is_closed():
                     print("[login] Browser window closed before login completed.")
                     return False
+
+                current_url = page.url
+                now = time.time()
+                if current_url != last_logged_url or (now - last_log_time) >= 20.0:
+                    print(f"[login] Current URL: {current_url}")
+                    last_logged_url = current_url
+                    last_log_time = now
+
                 if _is_authenticated_dashboard(page, cfg):
                     print(f"[login] Authenticated session detected at {page.url}")
                     print("[login] Waiting 5s for cookies/storage to settle before saving...")
