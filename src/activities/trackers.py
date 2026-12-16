@@ -67,6 +67,29 @@ def _wait_until_enabled(btn: Locator, timeout_sec: float = 3.0) -> bool:
     return False
 
 
+def _dismiss_modals(page: Page) -> None:
+    """Close any confirmation/info modal that could block subsequent tracker clicks."""
+    modal_sel = "modal-container[role='dialog']:visible, [role='dialog'].modal.show:visible"
+    close_btn_sel = (
+        "button:has-text('OK'):visible, button:has-text('Got it'):visible, "
+        "button:has-text('Close'):visible, button:has-text('Done'):visible, "
+        "button:has-text('Continue'):visible, button[aria-label*='close' i]:visible, button.close:visible"
+    )
+    for _ in range(3):
+        try:
+            modal = page.locator(modal_sel)
+            if modal.count() == 0:
+                return
+            btn = modal.first.locator(close_btn_sel)
+            if btn.count() > 0:
+                btn.first.click()
+            else:
+                page.keyboard.press("Escape")
+            time.sleep(0.5)
+        except Exception:
+            return
+
+
 def _handle_sleep_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
     hours_input = card.locator("#sleepHours")
     mins_input = card.locator("#sleepMinutes")
@@ -181,6 +204,8 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
             continue
 
         for idx in range(card_count):
+            if not dry_run:
+                _dismiss_modals(page)
             card = cards.nth(idx)
             try:
                 if not card.is_visible():
@@ -222,5 +247,6 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
                     completed += 1
                     if not dry_run:
                         human_pause(cfg, multiplier=0.8)
+                        _dismiss_modals(page)
 
     return {"completed": completed, "skipped": 0}
