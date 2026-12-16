@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import random
+import time
+from datetime import datetime
 from typing import Any
 
 from playwright.sync_api import Locator, Page
@@ -53,22 +54,51 @@ def _build_card_haystack(card: Locator) -> str:
     return " ".join(parts)
 
 
+def _wait_until_enabled(btn: Locator, timeout_sec: float = 3.0) -> bool:
+    """Poll until a button becomes enabled after filling an input."""
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        try:
+            if btn.is_visible() and btn.is_enabled():
+                return True
+        except Exception:
+            pass
+        time.sleep(0.2)
+    return False
+
+
 def _handle_sleep_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
     hours_input = card.locator("#sleepHours")
     mins_input = card.locator("#sleepMinutes")
     submit_btn = card.locator("#track-sleep-cmx")
     if hours_input.count() == 0 or mins_input.count() == 0 or submit_btn.count() == 0:
         return False
-    if not submit_btn.first.is_visible() or not submit_btn.first.is_enabled():
+    if not submit_btn.first.is_visible():
         return False
 
-    h = random.randint(int(rule.get("min_hours", 7)), int(rule.get("max_hours", 8)))
-    m = random.randint(int(rule.get("min_minutes", 30)), int(rule.get("max_minutes", 55)))
+    hours_val = hours_input.first.input_value().strip()
+    mins_val = mins_input.first.input_value().strip()
+    existing_h = int(hours_val) if hours_val.isdigit() else 0
+    existing_m = int(mins_val) if mins_val.isdigit() else 0
+    existing_total = existing_h + (existing_m / 60.0)
+    threshold = float(rule.get("min_threshold_hours", 7.0))
+
+    if hours_val != "" and existing_total >= threshold:
+        print(
+            f"[trackers] Sleep already recorded ({existing_h}h {existing_m}m >= {threshold:g}h) -> skipping."
+        )
+        return False
+
+    h = int(rule.get("hours", 9))
+    m = int(rule.get("minutes", 0))
     if not dry_run:
         hours_input.first.fill(str(h))
         mins_input.first.fill(str(m))
+        if not _wait_until_enabled(submit_btn.first):
+            print("[trackers] Sleep submit button stayed disabled after filling.")
+            return False
         submit_btn.first.click()
-    print(f"[trackers] {'Would log' if dry_run else 'Logged'} Sleep -> {h}h {m}m")
+    print(f"[trackers] {'Would log' if dry_run else 'Logged'} Sleep -> {h}h {m}m (11pm-8am)")
     return True
 
 
@@ -90,12 +120,27 @@ def _handle_number_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -
     val = str(rule.get("value", ""))
     if not in_sel or not sub_sel or not val:
         return False
+
     inp = card.locator(in_sel)
     sub = card.locator(sub_sel)
-    if inp.count() == 0 or sub.count() == 0 or not sub.first.is_visible() or not sub.first.is_enabled():
+    if inp.count() == 0 or sub.count() == 0 or not inp.first.is_visible() or not sub.first.is_visible():
         return False
+
+    today_str = datetime.now().strftime("%b %d").lower()
+    try:
+        parent_text = card.locator("xpath=..").inner_text().strip().lower()
+        if f"you tracked {val} steps manually on {today_str}".lower() in parent_text:
+            print(f"[trackers] '{rule.get('match')}' already tracked {val} manually today -> skipping.")
+            return False
+    except Exception:
+        pass
+
     if not dry_run:
+        inp.first.scroll_into_view_if_needed()
         inp.first.fill(val)
+        if not _wait_until_enabled(sub.first):
+            print(f"[trackers] Submit button '{sub_sel}' stayed disabled after filling '{val}'.")
+            return False
         sub.first.click()
     print(f"[trackers] {'Would log' if dry_run else 'Logged'} '{rule.get('match')}' -> {val}")
     return True

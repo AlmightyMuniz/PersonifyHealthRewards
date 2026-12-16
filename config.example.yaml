@@ -25,18 +25,19 @@ activities:
   daily_cards:
     enabled: true
     url: "https://app.personifyhealth.com/#/home"
-    max_cards: 6
+    max_cards: 12
     card_container_selectors:
       - "genesis-frontend-board-card"
-    # Only click buttons that are NOT already marked .is-completed
     complete_button_selectors:
-      - "button#daily-card-completed-btn:not(.is-completed)"
-      - "button.v-icon-button:not(.is-completed)"
+      - "#daily-card-not-completed-btn"
       - "button:has-text('Got it')"
       - "button:has-text('Complete')"
       - "button:has-text('Done')"
       - "button:has-text('Yes')"
       - "button:has-text('No')"
+    prev_card_selectors:
+      - "button[aria-label*='previous card' i]"
+      - "[id^='vpg-pagination-btn-back-boards-']"
     next_card_selectors:
       - "button[aria-label*='next card' i]"
       - "[id^='vpg-pagination-btn-forward-boards-']"
@@ -61,23 +62,22 @@ activities:
         action: "yes"
       - match: "Daily Plank Challenge"
         action: "yes"
-      # Sleep: logs 7h 30m - 8h 15m (>7h earns bonus sleep points)
+      # Sleep: if unrecorded or < 7h, logs 9h 0m (11pm - 8am)
       - match: "Get Some Sleep"
         action: "sleep"
-        min_hours: 7
-        max_hours: 8
-        min_minutes: 30
-        max_minutes: 55
+        min_threshold_hours: 7
+        hours: 9
+        minutes: 0
       # Mood: clicks "happy" (#mood-icon-button-5-id)
       - match: "Track your Mood"
         action: "mood"
         selector: "#mood-icon-button-5-id"
-      # Optional numeric trackers (set action: "skip" if you sync a fitness device)
+      # Steps: manually logs 15000 steps if not already logged today
       - match: "Steps"
-        action: "skip"
+        action: "number"
         input_selector: "#healthyhabits-steps"
         submit_selector: "#track-steps-cmx"
-        value: "10000"
+        value: "15000"
       - match: "What’s your Weight"
         action: "skip"
         input_selector: "#healthyhabits-weightinput"
