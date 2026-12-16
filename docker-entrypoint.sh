@@ -68,7 +68,7 @@ fi
 # Optional immediate run on container startup
 if [ "${RUN_ON_START:-false}" = "true" ]; then
     echo "[entrypoint] RUN_ON_START=true -> running now..."
-    python -m src.cli || true
+    xvfb-run -a --server-args="-screen 0 1280x900x24" /usr/local/bin/python -m src.cli --headed || true
 fi
 
 CRON_SCHEDULE="${CRON_SCHEDULE:-0 9 * * *}"
@@ -91,9 +91,9 @@ fi
 LOG_FILE="${DATA_DIR}/background_log.txt"
 touch "${LOG_FILE}"
 
-printenv | grep -E '^(TZ|HOME|PATH|PYTHONUNBUFFERED|PLAYWRIGHT_BROWSERS_PATH|DATA_DIR|CONFIG_PATH|DISCORD_WEBHOOK_URL|SCHEDULE_WINDOW_START|SCHEDULE_JITTER_MINUTES)=' > /etc/environment || true
+printenv | grep -E '^(TZ|HOME|PATH|PYTHONUNBUFFERED|PLAYWRIGHT_BROWSERS_PATH|DATA_DIR|CONFIG_PATH|DISCORD_WEBHOOK_URL|SCHEDULE_WINDOW_START|SCHEDULE_JITTER_MINUTES|PERSONIFY_EMAIL|PERSONIFY_PASSWORD)=' > /etc/environment || true
 
-echo "${CRON_SCHEDULE} root cd /app && /usr/local/bin/python -m src.cli ${CRON_ARGS} >> ${LOG_FILE} 2>&1" > /etc/cron.d/personify
+echo "${CRON_SCHEDULE} root cd /app && xvfb-run -a --server-args=\"-screen 0 1280x900x24\" /usr/local/bin/python -m src.cli --headed ${CRON_ARGS} >> ${LOG_FILE} 2>&1" > /etc/cron.d/personify
 chmod 0644 /etc/cron.d/personify
 crontab /etc/cron.d/personify
 

@@ -23,11 +23,26 @@ def run_journeys(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
     button_selectors = section.get("step_button_selectors", [])
 
     page.goto(url, wait_until="domcontentloaded")
-    human_pause(cfg, multiplier=1.2)
+    try:
+        page.wait_for_selector("a.journey-tile", timeout=15000)
+    except Exception:
+        print("[journeys] No active journey tile found.")
+        return {"completed": 0, "skipped": 0}
+    human_pause(cfg, multiplier=0.8)
 
-    # Open the active journey tile if we're on the Journeys landing page
-    if click_first_visible(page, active_selectors, dry_run=False):
-        human_pause(cfg, multiplier=1.2)
+    if not click_first_visible(page, active_selectors, dry_run=False):
+        print("[journeys] No clickable active journey tile found.")
+        return {"completed": 0, "skipped": 0}
+
+    try:
+        page.wait_for_selector(
+            "#journey-step-name-id, #completion-message-header, [id^='journeyChecklistItem']",
+            timeout=15000,
+        )
+    except Exception:
+        print("[journeys] Timed out waiting for journey step details.")
+        return {"completed": 0, "skipped": 0}
+    human_pause(cfg, multiplier=0.8)
 
     if find_first_visible(page, completed_selectors) is not None:
         print("[journeys] Today's Journey step is already completed.")

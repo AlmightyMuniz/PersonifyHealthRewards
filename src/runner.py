@@ -15,7 +15,13 @@ from .activities.daily_cards import run_daily_cards
 from .activities.journeys import run_journeys
 from .activities.quizzes import run_quizzes
 from .activities.trackers import run_trackers
-from .browser import get_or_create_page, human_pause, is_login_required, open_persistent_context
+from .browser import (
+    attempt_auto_login,
+    get_or_create_page,
+    is_login_required,
+    open_persistent_context,
+    wait_for_auth_or_dashboard,
+)
 from .config import AppConfig
 from .notifier import send_discord_notification
 
@@ -81,13 +87,13 @@ def run_automation(
         page = get_or_create_page(context)
         print(f"[runner] Navigating to {home_url}...")
         page.goto(home_url, wait_until="domcontentloaded")
-        human_pause(cfg, multiplier=1.5)
+        state = wait_for_auth_or_dashboard(page, cfg, timeout_sec=20.0)
 
-        if is_login_required(page, cfg):
+        if state != "dashboard" and not attempt_auto_login(page, cfg):
             shot = _capture_failure_screenshot(page, cfg, "session_expired")
             msg = (
                 "Personify Health session expired or login is required. "
-                "Run `docker compose run --rm --service-ports personify --login` and sign in via noVNC."
+                "Set PERSONIFY_EMAIL/PERSONIFY_PASSWORD or set LOGIN_MODE=true in Portainer to re-auth via noVNC."
             )
             print(f"[runner] ERROR: {msg}")
             send_discord_notification(
@@ -107,6 +113,13 @@ def run_automation(
         ]
 
         for label, fn in steps:
+            if is_login_required(page, cfg):
+                err_msg = f"{label}: Session redirected to login ({page.url})"
+                errors.append(err_msg)
+                print(f"[runner] Error in {err_msg}")
+                if error_screenshot is None:
+                    error_screenshot = _capture_failure_screenshot(page, cfg, "session_redirect")
+                break
             try:
                 outcome = fn(page, cfg, dry_run=dry_run)
                 results[label] = outcome.get("completed", 0)

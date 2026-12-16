@@ -9,7 +9,48 @@ from playwright.sync_api import Locator, Page
 
 from ..browser import human_pause
 from ..config import AppConfig
-from . import click_first_visible
+
+
+def _click_unpressed_button(card: Locator, selectors: list[str], dry_run: bool) -> bool:
+    """Click the first visible, enabled, not-already-selected button matching selectors."""
+    for sel in selectors:
+        try:
+            loc = card.locator(sel)
+            for idx in range(loc.count()):
+                candidate = loc.nth(idx)
+                if not candidate.is_visible() or not candidate.is_enabled():
+                    continue
+                aria_pressed = (candidate.get_attribute("aria-pressed") or "").lower()
+                cls = (candidate.get_attribute("class") or "").lower()
+                if aria_pressed == "true" or "is-selected" in cls or "active" in cls.split():
+                    return False
+                if not dry_run:
+                    candidate.scroll_into_view_if_needed()
+                    candidate.click()
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _build_card_haystack(card: Locator) -> str:
+    """Combine card id, inner text, and parent text for resilient tracker title matching."""
+    parts: list[str] = []
+    try:
+        cid = (card.get_attribute("id") or "").replace("-", " ").lower()
+        if cid:
+            parts.append(cid)
+    except Exception:
+        pass
+    try:
+        parts.append(card.inner_text().strip().lower())
+    except Exception:
+        pass
+    try:
+        parts.append(card.locator("xpath=..").inner_text().strip().lower())
+    except Exception:
+        pass
+    return " ".join(parts)
 
 
 def _handle_sleep_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
@@ -77,7 +118,12 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
         return {"completed": 0, "skipped": 0}
 
     page.goto(url, wait_until="domcontentloaded")
-    human_pause(cfg, multiplier=1.2)
+    try:
+        page.wait_for_selector("[id$='-input-container']", timeout=15000)
+    except Exception:
+        print("[trackers] Timed out waiting for tracker containers.")
+        return {"completed": 0, "skipped": 0}
+    human_pause(cfg, multiplier=1.0)
 
     completed = 0
     matched_rules: set[int] = set()
@@ -94,7 +140,7 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
             try:
                 if not card.is_visible():
                     continue
-                card_text_lower = card.inner_text().strip().lower()
+                haystack = _build_card_haystack(card)
             except Exception:
                 continue
 
@@ -103,7 +149,7 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
                     continue
                 needle = str(rule.get("match", "")).strip().lower()
                 action = str(rule.get("action", "yes")).strip().lower()
-                if not needle or needle not in card_text_lower:
+                if not needle or needle not in haystack:
                     continue
 
                 if action == "skip":
@@ -119,7 +165,7 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
                     did_act = _handle_number_tracker(card, rule, dry_run)
                 else:
                     btn_selectors = yes_selectors if action == "yes" else no_selectors
-                    if click_first_visible(card, btn_selectors, dry_run=dry_run):
+                    if _click_unpressed_button(card, btn_selectors, dry_run=dry_run):
                         did_act = True
                         print(
                             f"[trackers] {'Would mark' if dry_run else 'Marked'} "

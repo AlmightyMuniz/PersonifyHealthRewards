@@ -25,9 +25,19 @@ def run_daily_cards(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[s
         page.goto(url, wait_until="domcontentloaded")
         human_pause(cfg)
 
+    try:
+        page.wait_for_selector("genesis-frontend-board-card", timeout=15000)
+    except Exception:
+        print("[daily_cards] Timed out waiting for genesis-frontend-board-card.")
+        return {"completed": 0, "skipped": 0}
+
     completed = 0
     for idx in range(max_cards):
-        scope = find_first_visible(page, container_selectors) or page
+        scope = find_first_visible(page, container_selectors)
+        if scope is None:
+            print("[daily_cards] No visible daily card container found.")
+            break
+
         matched = click_first_visible(scope, button_selectors, dry_run=dry_run)
         if matched:
             completed += 1

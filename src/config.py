@@ -23,6 +23,8 @@ class AppConfig:
     discord_webhook_url: str
     schedule_window_start: str
     schedule_jitter_minutes: int
+    personify_email: str = ""
+    personify_password: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -73,5 +75,7 @@ def load_config() -> AppConfig:
         discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", "").strip(),
         schedule_window_start=os.environ.get("SCHEDULE_WINDOW_START", "").strip(),
         schedule_jitter_minutes=int(os.environ.get("SCHEDULE_JITTER_MINUTES", "15") or 15),
+        personify_email=os.environ.get("PERSONIFY_EMAIL", "").strip(),
+        personify_password=os.environ.get("PERSONIFY_PASSWORD", ""),
         raw=raw,
     )

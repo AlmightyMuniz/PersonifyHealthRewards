@@ -132,6 +132,80 @@ def interactive_login(cfg: AppConfig, timeout_sec: int = 600) -> bool:
         return False
 
 
+def wait_for_auth_or_dashboard(page: Page, cfg: AppConfig, timeout_sec: float = 20.0) -> str:
+    """Wait until the SPA either renders the authenticated dashboard or lands on a login page."""
+    deadline = time.time() + timeout_sec
+    login_field_sel = "input[type='password']:visible, input#username:visible, input[type='email']:visible"
+    while time.time() < deadline:
+        if _is_authenticated_dashboard(page, cfg):
+            return "dashboard"
+        if is_login_required(page, cfg):
+            try:
+                if "login.personifyhealth.com" in page.url.lower() or page.locator(login_field_sel).count() > 0:
+                    return "login"
+            except Exception:
+                pass
+        time.sleep(0.5)
+    return "unknown"
+
+
+def attempt_auto_login(page: Page, cfg: AppConfig) -> bool:
+    """Attempt automated sign-in using PERSONIFY_EMAIL and PERSONIFY_PASSWORD on a trusted profile."""
+    if not cfg.personify_email or not cfg.personify_password:
+        return False
+
+    print(f"[login] Session expired; attempting auto-login as {cfg.personify_email}...")
+    email_sel = "input#username:visible, input[type='email']:visible, input[name='username']:visible, input[name='email']:visible"
+    pwd_sel = "input[type='password']:visible"
+    next_btn_sel = "button[type='submit']:visible, input[type='submit']:visible, button:has-text('Continue'):visible, button:has-text('Next'):visible"
+    submit_btn_sel = (
+        "button[type='submit']:visible, input[type='submit']:visible, "
+        "button:has-text('Sign in'):visible, button:has-text('Log in'):visible, button:has-text('Continue'):visible"
+    )
+
+    try:
+        email_loc = page.locator(email_sel)
+        if email_loc.count() > 0:
+            email_loc.first.fill(cfg.personify_email)
+            human_pause(cfg, multiplier=0.4)
+
+        if page.locator(pwd_sel).count() == 0:
+            next_loc = page.locator(next_btn_sel)
+            if next_loc.count() > 0:
+                next_loc.first.click()
+                page.wait_for_selector(pwd_sel, timeout=15000)
+
+        pwd_loc = page.locator(pwd_sel)
+        if pwd_loc.count() == 0:
+            print("[login] Auto-login failed: password input did not appear.")
+            return False
+
+        pwd_loc.first.fill(cfg.personify_password)
+        human_pause(cfg, multiplier=0.4)
+
+        remember_loc = page.locator("#rememberMe:visible, input[name='rememberMe']:visible")
+        if remember_loc.count() > 0 and not remember_loc.first.is_checked():
+            remember_loc.first.check()
+
+        submit_loc = page.locator(submit_btn_sel)
+        if submit_loc.count() > 0:
+            submit_loc.first.click()
+
+        deadline = time.time() + 25.0
+        while time.time() < deadline:
+            if _is_authenticated_dashboard(page, cfg):
+                print(f"[login] Auto-login succeeded -> {page.url}")
+                time.sleep(3.0)
+                return True
+            time.sleep(0.5)
+
+        print(f"[login] Auto-login did not reach dashboard (ended at {page.url}).")
+        return False
+    except Exception as exc:
+        print(f"[login] Auto-login error: {exc}")
+        return False
+
+
 def discover_portal(cfg: AppConfig, headless: bool = True) -> None:
     """Navigate key pages and print visible cards, buttons, and test IDs for config tuning."""
     urls = [
