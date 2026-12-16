@@ -154,13 +154,20 @@ def attempt_auto_login(page: Page, cfg: AppConfig) -> bool:
     print(f"[login] Session expired; attempting auto-login as {cfg.personify_email}...")
     email_sel = "input#username:visible, input[type='email']:visible, input[name='username']:visible, input[name='email']:visible"
     pwd_sel = "input[type='password']:visible"
-    next_btn_sel = "button[type='submit']:visible, input[type='submit']:visible, button:has-text('Continue'):visible, button:has-text('Next'):visible"
+    next_btn_sel = (
+        "button[type='submit']:visible, input[type='submit']:visible, "
+        "button:has-text('Continue'):visible, [role='button']:has-text('Continue'):visible, "
+        "button:has-text('Next'):visible"
+    )
     submit_btn_sel = (
         "button[type='submit']:visible, input[type='submit']:visible, "
-        "button:has-text('Sign in'):visible, button:has-text('Log in'):visible, button:has-text('Continue'):visible"
+        "button:has-text('Sign in'):visible, [role='button']:has-text('Sign in'):visible, "
+        "button:has-text('Log in'):visible, button:has-text('Continue'):visible"
     )
 
     try:
+        page.wait_for_selector(f"{email_sel}, {pwd_sel}", timeout=15000)
+
         email_loc = page.locator(email_sel)
         if email_loc.count() > 0:
             email_loc.first.fill(cfg.personify_email)
@@ -174,7 +181,7 @@ def attempt_auto_login(page: Page, cfg: AppConfig) -> bool:
 
         pwd_loc = page.locator(pwd_sel)
         if pwd_loc.count() == 0:
-            print("[login] Auto-login failed: password input did not appear.")
+            print(f"[login] Auto-login failed: password input did not appear at {page.url}.")
             return False
 
         pwd_loc.first.fill(cfg.personify_password)
