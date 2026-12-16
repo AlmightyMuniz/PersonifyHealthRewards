@@ -75,9 +75,6 @@ def _is_authenticated_dashboard(page: Page, cfg: AppConfig) -> bool:
     if is_login_required(page, cfg):
         return False
     try:
-        parsed = urlparse(page.url.lower())
-        if parsed.fragment.startswith("/"):
-            return True
         return (
             page.locator(
                 "#MenuItemHome:visible, genesis-frontend-board-card:visible, "
@@ -132,7 +129,7 @@ def interactive_login(cfg: AppConfig, timeout_sec: int = 600) -> bool:
         return False
 
 
-def wait_for_auth_or_dashboard(page: Page, cfg: AppConfig, timeout_sec: float = 20.0) -> str:
+def wait_for_auth_or_dashboard(page: Page, cfg: AppConfig, timeout_sec: float = 25.0) -> str:
     """Wait until the SPA either renders the authenticated dashboard or lands on a login page."""
     deadline = time.time() + timeout_sec
     login_field_sel = "input[type='password']:visible, input#username:visible, input[type='email']:visible"
