@@ -1,10 +1,10 @@
-"""Daily Cards activity runner (including multi-pass carousel pagination)."""
+"""Daily Cards activity runner (including multi-pass carousel pagination and True/False cards)."""
 
 from __future__ import annotations
 
 import time
 
-from playwright.sync_api import Page
+from playwright.sync_api import Locator, Page
 
 from ..browser import human_pause
 from ..config import AppConfig
@@ -17,6 +17,14 @@ def _rewind_carousel(page: Page, prev_selectors: list[str], max_steps: int) -> N
         if not click_first_visible(page, prev_selectors, dry_run=False):
             break
         time.sleep(0.3)
+
+
+def _is_card_completed(scope: Locator) -> bool:
+    """Return True if the active board card already displays a completed badge."""
+    try:
+        return scope.locator("#daily-card-completed-btn:visible, button.is-completed:visible").count() > 0
+    except Exception:
+        return False
 
 
 def run_daily_cards(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str, int]:
@@ -56,16 +64,25 @@ def run_daily_cards(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[s
                 print("[daily_cards] No visible daily card container found.")
                 break
 
-            matched = click_first_visible(scope, button_selectors, dry_run=dry_run)
-            if matched:
+            card_acted = False
+            for step in range(2):
+                if _is_card_completed(scope):
+                    break
+                matched = click_first_visible(scope, button_selectors, dry_run=dry_run)
+                if not matched:
+                    break
+                card_acted = True
+                print(
+                    f"[daily_cards] {'Would click' if dry_run else 'Clicked'} "
+                    f"pass {pass_num} card {idx + 1} step {step + 1} ({matched})"
+                )
+                if dry_run:
+                    break
+                human_pause(cfg, multiplier=0.8)
+
+            if card_acted:
                 pass_completed += 1
                 total_completed += 1
-                print(
-                    f"[daily_cards] {'Would complete' if dry_run else 'Completed'} "
-                    f"pass {pass_num} card {idx + 1} ({matched})"
-                )
-                if not dry_run:
-                    human_pause(cfg)
 
             if not click_first_visible(page, next_selectors, dry_run=False):
                 break

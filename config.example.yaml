@@ -30,9 +30,13 @@ activities:
       - "genesis-frontend-board-card"
     complete_button_selectors:
       - "#daily-card-not-completed-btn"
+      - "#card-true-button"
+      - "#card-false-button"
       - "button:has-text('Got it')"
       - "button:has-text('Complete')"
       - "button:has-text('Done')"
+      - "button:has-text('True')"
+      - "button:has-text('False')"
       - "button:has-text('Yes')"
       - "button:has-text('No')"
     prev_card_selectors:
