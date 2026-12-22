@@ -52,6 +52,14 @@ activities:
     # All 12 solo trackers discovered on your portal.
     # Change action to "skip" for any tracker you don't want automated.
     rules:
+      # Mindful Moment: logs 60 mindful minutes if not already >= 60 today
+      # (Must stay before "Mindful Minute" so each card matches unambiguously)
+      - match: "Mindful Moment"
+        action: "number"
+        input_selector: "#healthyhabits-duration"
+        submit_selector: "#track-duration-cmx"
+        value: "60"
+        min_value: 60
       - match: "Mindful Minute"
         action: "yes"
       - match: "Be Kind"
@@ -87,8 +95,14 @@ activities:
         input_selector: "#healthyhabits-weightinput"
         submit_selector: "#track-recognition"
         value: "170"
+      # Workout: logs Yoga for 45 minutes if no workout tracked today
       - match: "Get a Workout"
-        action: "skip"
+        action: "workout"
+        activity: "Yoga"
+        minutes: 45
+        activity_input_selector: "#v-control--input"
+        duration_input_selector: "#steps-converter-time-input"
+        submit_selector: "#steps-converter-submit-cmx"
 
     card_selectors:
       - "[id$='-input-container']"
@@ -120,8 +134,13 @@ activities:
     enabled: true
     url: "https://app.personifyhealth.com/#/journeys"
     max_steps: 5
+    auto_accept_new: true
     active_journey_selectors:
-      - "a.journey-tile"
+      - ".journeys-list-tile-collection-container:has(#my-journeys-title) a.journey-tile"
+    start_journey_selectors:
+      - "#start-journey-button"
+      - "button:has-text('Start')"
+      - "button:has-text('Accept')"
     completed_selectors:
       - "#completion-message-header:has-text('Completed')"
       - "#come-back-tomorrow-text"

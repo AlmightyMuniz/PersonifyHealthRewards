@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime
 from typing import Any
@@ -10,6 +11,39 @@ from playwright.sync_api import Locator, Page
 
 from ..browser import human_pause
 from ..config import AppConfig
+from . import dismiss_modals
+
+
+def _today_date_variants() -> list[str]:
+    """Return lowercase date strings matching Personify Health past-tracking text."""
+    now = datetime.now()
+    mon = now.strftime("%b").lower()
+    day_unpadded = str(now.day)
+    day_padded = now.strftime("%d")
+    year = now.year
+    variants = [
+        f"{mon} {day_unpadded}, {year}",
+        f"{mon} {day_padded}, {year}",
+        f"{mon} {day_unpadded}",
+        f"{mon} {day_padded}",
+    ]
+    # Preserve order while deduplicating when day >= 10
+    return list(dict.fromkeys(variants))
+
+
+def _get_card_context_text(card: Locator) -> str:
+    """Return lowercased inner text from the card's grandparent (or parent) container."""
+    for xpath in ("xpath=../..", "xpath=.."):
+        try:
+            text = card.locator(xpath).inner_text().strip().lower()
+            if text:
+                return " ".join(text.split())
+        except Exception:
+            continue
+    try:
+        return " ".join(card.inner_text().strip().lower().split())
+    except Exception:
+        return ""
 
 
 def _click_unpressed_button(card: Locator, selectors: list[str], dry_run: bool) -> bool:
@@ -67,29 +101,6 @@ def _wait_until_enabled(btn: Locator, timeout_sec: float = 3.0) -> bool:
     return False
 
 
-def _dismiss_modals(page: Page) -> None:
-    """Close any confirmation/info modal that could block subsequent tracker clicks."""
-    modal_sel = "modal-container[role='dialog']:visible, [role='dialog'].modal.show:visible"
-    close_btn_sel = (
-        "button:has-text('OK'):visible, button:has-text('Got it'):visible, "
-        "button:has-text('Close'):visible, button:has-text('Done'):visible, "
-        "button:has-text('Continue'):visible, button[aria-label*='close' i]:visible, button.close:visible"
-    )
-    for _ in range(3):
-        try:
-            modal = page.locator(modal_sel)
-            if modal.count() == 0:
-                return
-            btn = modal.first.locator(close_btn_sel)
-            if btn.count() > 0:
-                btn.first.click()
-            else:
-                page.keyboard.press("Escape")
-            time.sleep(0.5)
-        except Exception:
-            return
-
-
 def _handle_sleep_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
     hours_input = card.locator("#sleepHours")
     mins_input = card.locator("#sleepMinutes")
@@ -137,10 +148,35 @@ def _handle_mood_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> 
     return True
 
 
+def _extract_tracked_value_today(context_text: str, date_variants: list[str]) -> float | None:
+    """Extract the highest/summed numeric value tracked today from past-tracking text."""
+    # Prefer full-date variants first to avoid matching another year or partial text
+    found_values: list[float] = []
+    for date_str in date_variants:
+        escaped = re.escape(date_str)
+        # Pattern: "you tracked 60 minutes ... on dec 22" / "you tracked 60 on dec 22"
+        pattern_before = rf"you tracked\s+(\d+(?:\.\d+)?)\b[^.\n]*?\bon\s+{escaped}\b"
+        matches = re.findall(pattern_before, context_text)
+        if not matches:
+            # Fallback: "dec 22, 2026 ... 60 min"
+            pattern_after = rf"\b{escaped}\b[^.\n]{{0,40}}?(\d+(?:\.\d+)?)\s*(?:min|minute|minutes|mins)\b"
+            matches = re.findall(pattern_after, context_text)
+        if matches:
+            for m in matches:
+                try:
+                    found_values.append(float(m))
+                except ValueError:
+                    continue
+            if found_values:
+                return max(found_values)
+    return None
+
+
 def _handle_number_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
     in_sel = str(rule.get("input_selector", ""))
     sub_sel = str(rule.get("submit_selector", ""))
     val = str(rule.get("value", ""))
+    label = str(rule.get("match", ""))
     if not in_sel or not sub_sel or not val:
         return False
 
@@ -149,14 +185,29 @@ def _handle_number_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -
     if inp.count() == 0 or sub.count() == 0 or not inp.first.is_visible() or not sub.first.is_visible():
         return False
 
-    today_str = datetime.now().strftime("%b %d").lower()
-    try:
-        parent_text = card.locator("xpath=..").inner_text().strip().lower()
-        if f"you tracked {val} steps manually on {today_str}".lower() in parent_text:
-            print(f"[trackers] '{rule.get('match')}' already tracked {val} manually today -> skipping.")
+    date_variants = _today_date_variants()
+    context_text = _get_card_context_text(card)
+    is_steps = "step" in label.lower()
+
+    if is_steps:
+        # Preserve AppleHealth vs manual distinction: AppleHealth may sync partial steps
+        # while the user still wants the configured manual step target logged.
+        if any(f"you tracked {val} steps manually on {d}" in context_text for d in date_variants):
+            print(f"[trackers] '{label}' already tracked {val} manually today -> skipping.")
             return False
-    except Exception:
-        pass
+    else:
+        min_raw = rule.get("min_value")
+        try:
+            min_threshold = float(min_raw) if min_raw is not None else float(val)
+        except (TypeError, ValueError):
+            min_threshold = None
+
+        existing_val = _extract_tracked_value_today(context_text, date_variants)
+        if existing_val is not None and min_threshold is not None and existing_val >= min_threshold:
+            print(
+                f"[trackers] '{label}' already tracked ({existing_val:g} >= {min_threshold:g}) today -> skipping."
+            )
+            return False
 
     if not dry_run:
         inp.first.scroll_into_view_if_needed()
@@ -165,7 +216,107 @@ def _handle_number_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -
             print(f"[trackers] Submit button '{sub_sel}' stayed disabled after filling '{val}'.")
             return False
         sub.first.click()
-    print(f"[trackers] {'Would log' if dry_run else 'Logged'} '{rule.get('match')}' -> {val}")
+    print(f"[trackers] {'Would log' if dry_run else 'Logged'} '{label}' -> {val}")
+    return True
+
+
+def _is_workout_tracked_today(context_text: str) -> bool:
+    """Return True if past workout data already shows an entry for today."""
+    if not context_text:
+        return False
+    now = datetime.now()
+    mon = now.strftime("%b").lower()
+    year = now.year
+    full_dates = list(dict.fromkeys([f"{mon} {now.day}, {year}", f"{mon} {now.strftime('%d')}, {year}"]))
+    short_dates = list(dict.fromkeys([f"{mon} {now.day}", f"{mon} {now.strftime('%d')}"]))
+
+    if any(f"you tracked nothing on {d}" in context_text for d in full_dates + short_dates):
+        return False
+
+    # Look inside the "past workout data" section so header labels don't cause false positives
+    marker_idx = context_text.find("past workout data")
+    section_text = context_text[marker_idx:] if marker_idx != -1 else context_text
+    for d in full_dates:
+        if re.search(rf"\b{re.escape(d)}\b", section_text):
+            return True
+    for d in short_dates:
+        if re.search(rf"you tracked\s+(?!nothing\b)\S+[^.\n]*?\bon\s+{re.escape(d)}\b", section_text):
+            return True
+    return False
+
+
+def _handle_workout_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
+    activity = str(rule.get("activity", "Yoga")).strip()
+    minutes = int(rule.get("minutes", 45))
+    act_sel = str(rule.get("activity_input_selector", "#v-control--input"))
+    dur_sel = str(rule.get("duration_input_selector", "#steps-converter-time-input"))
+    sub_sel = str(rule.get("submit_selector", "#steps-converter-submit-cmx"))
+
+    act_input = card.locator(act_sel)
+    if act_input.count() == 0 or not act_input.first.is_visible():
+        return False
+
+    context_text = _get_card_context_text(card)
+    if _is_workout_tracked_today(context_text):
+        print(f"[trackers] Workout already tracked today -> skipping '{activity}' {minutes}m.")
+        return False
+
+    if dry_run:
+        print(f"[trackers] Would log workout '{activity}' -> {minutes}m")
+        return True
+
+    page = card.page
+    act_input.first.scroll_into_view_if_needed()
+    act_input.first.click()
+    act_input.first.fill(activity)
+    time.sleep(0.8)
+
+    options = page.locator("[role='option']")
+    chosen = None
+    fallback = None
+    target_lower = activity.lower()
+    deadline = time.time() + 5.0
+    while time.time() < deadline and chosen is None:
+        try:
+            count = options.count()
+            for idx in range(count):
+                opt = options.nth(idx)
+                if not opt.is_visible():
+                    continue
+                opt_text = opt.inner_text().strip().lower()
+                if opt_text == target_lower:
+                    chosen = opt
+                    break
+                if fallback is None and target_lower in opt_text:
+                    fallback = opt
+        except Exception:
+            pass
+        if chosen is None:
+            time.sleep(0.2)
+
+    target_opt = chosen or fallback
+    if target_opt is None:
+        print(f"[trackers] Could not find workout dropdown option matching '{activity}'.")
+        return False
+
+    target_opt.scroll_into_view_if_needed()
+    target_opt.click()
+
+    dur_input = card.locator(dur_sel)
+    try:
+        dur_input.first.wait_for(state="visible", timeout=5000)
+    except Exception:
+        print(f"[trackers] Duration input '{dur_sel}' did not become visible after selecting '{activity}'.")
+        return False
+
+    dur_input.first.fill(str(minutes))
+    sub_btn = card.locator(sub_sel)
+    if sub_btn.count() == 0 or not _wait_until_enabled(sub_btn.first, timeout_sec=5.0):
+        print(f"[trackers] Workout submit button '{sub_sel}' stayed disabled after filling {minutes}m.")
+        return False
+
+    sub_btn.first.click()
+    print(f"[trackers] Logged workout '{activity}' -> {minutes}m")
     return True
 
 
@@ -205,7 +356,7 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
 
         for idx in range(card_count):
             if not dry_run:
-                _dismiss_modals(page)
+                dismiss_modals(page)
             card = cards.nth(idx)
             try:
                 if not card.is_visible():
@@ -224,7 +375,7 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
 
                 if action == "skip":
                     matched_rules.add(rule_idx)
-                    continue
+                    break
 
                 did_act = False
                 if action == "sleep":
@@ -233,6 +384,8 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
                     did_act = _handle_mood_tracker(card, rule, dry_run)
                 elif action == "number":
                     did_act = _handle_number_tracker(card, rule, dry_run)
+                elif action == "workout":
+                    did_act = _handle_workout_tracker(card, rule, dry_run)
                 else:
                     btn_selectors = yes_selectors if action == "yes" else no_selectors
                     if _click_unpressed_button(card, btn_selectors, dry_run=dry_run):
@@ -242,11 +395,13 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
                             f"'{rule.get('match')}' -> {action.upper()}"
                         )
 
+                matched_rules.add(rule_idx)
                 if did_act:
-                    matched_rules.add(rule_idx)
                     completed += 1
                     if not dry_run:
                         human_pause(cfg, multiplier=0.8)
-                        _dismiss_modals(page)
+                        dismiss_modals(page)
+                # Each tracker card must only ever match one rule
+                break
 
     return {"completed": completed, "skipped": 0}
