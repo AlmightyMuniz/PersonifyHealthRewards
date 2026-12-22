@@ -7,13 +7,14 @@ import random
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from playwright.sync_api import Page
 
 from .activities.daily_cards import run_daily_cards
 from .activities.journeys import run_journeys
 from .activities.quizzes import run_quizzes
+from .activities.rewards import fetch_rewards_summary, read_home_points
 from .activities.trackers import run_trackers
 from .browser import (
     attempt_auto_login,
@@ -36,13 +37,40 @@ def _already_ran_today(cfg: AppConfig) -> bool:
         return False
 
 
-def _mark_ran_today(cfg: AppConfig, summary: dict[str, int]) -> None:
-    payload = {
+def _mark_ran_today(
+    cfg: AppConfig,
+    summary: dict[str, int],
+    rewards: dict[str, Any] | None = None,
+) -> None:
+    payload: dict[str, Any] = {
         "last_success_date": datetime.now().strftime("%Y-%m-%d"),
         "last_run_at": datetime.now().isoformat(timespec="seconds"),
         "summary": summary,
     }
+    if rewards:
+        payload["rewards"] = rewards
     cfg.state_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _format_rewards_fields(rewards: dict[str, Any] | None) -> list[dict[str, object]]:
+    """Format Today's Reward Points and Total Reward Points as Discord embed fields."""
+    if not rewards:
+        return []
+    out: list[dict[str, object]] = []
+    today_pts = rewards.get("today_points")
+    total_pts = rewards.get("total_points")
+    target_pts = rewards.get("target_points")
+    cash = rewards.get("rewards_cash")
+
+    if today_pts is not None:
+        out.append({"name": "Today's Reward Points", "value": f"{today_pts:,} pts", "inline": True})
+
+    if total_pts is not None:
+        total_str = f"{total_pts:,} / {target_pts:,} pts" if target_pts is not None else f"{total_pts:,} pts"
+        if cash:
+            total_str = f"{total_str} ({cash} cash)"
+        out.append({"name": "Total Reward Points", "value": total_str, "inline": True})
+    return out
 
 
 def _apply_window_jitter(cfg: AppConfig) -> None:
@@ -82,6 +110,7 @@ def run_automation(
     results: dict[str, int] = {}
     errors: list[str] = []
     error_screenshot: Path | None = None
+    rewards_summary: dict[str, Any] | None = None
 
     with open_persistent_context(cfg, headless=headless) as context:
         page = get_or_create_page(context)
@@ -104,6 +133,11 @@ def run_automation(
                 screenshot_path=shot,
             )
             return 2
+
+        try:
+            start_points = read_home_points(page)
+        except Exception:
+            start_points = {"total_points": None, "target_points": None}
 
         steps: list[tuple[str, Callable[[Page, AppConfig, bool], dict[str, int]]]] = [
             ("Daily Cards", run_daily_cards),
@@ -132,10 +166,19 @@ def run_automation(
                         page, cfg, f"error_{label.lower().replace(' ', '_')}"
                     )
 
+        if not is_login_required(page, cfg):
+            try:
+                rewards_summary = fetch_rewards_summary(page, cfg, start_points=start_points)
+            except Exception as exc:
+                print(f"[runner] Could not fetch rewards summary: {exc}")
+
     if not dry_run and not errors:
-        _mark_ran_today(cfg, results)
+        _mark_ran_today(cfg, results, rewards=rewards_summary)
 
     fields = [{"name": k, "value": str(v), "inline": True} for k, v in results.items()]
+    reward_fields = _format_rewards_fields(rewards_summary)
+    if reward_fields:
+        fields.extend(reward_fields)
     if errors:
         send_discord_notification(
             cfg.discord_webhook_url,
@@ -149,6 +192,9 @@ def run_automation(
 
     prefix = "[DRY RUN] " if dry_run else ""
     summary_text = ", ".join(f"{k}: {v}" for k, v in results.items())
+    if reward_fields:
+        rewards_text = ", ".join(f"{f['name']}: {f['value']}" for f in reward_fields)
+        summary_text = f"{summary_text} | {rewards_text}"
     print(f"[runner] {prefix}Completed -> {summary_text}")
     if not dry_run:
         send_discord_notification(
