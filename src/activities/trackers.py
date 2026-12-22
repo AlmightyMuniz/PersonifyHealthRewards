@@ -172,6 +172,67 @@ def _extract_tracked_value_today(context_text: str, date_variants: list[str]) ->
     return None
 
 
+def _extract_chart_value_today(card: Locator, date_variants: list[str], wait_sec: float = 8.0) -> float | None:
+    """Read today's numeric value from a horizontal SVG bar chart (e.g. Mindful Moment)."""
+    try:
+        card.scroll_into_view_if_needed()
+    except Exception:
+        pass
+    # Wait briefly if the chart is still showing its loading placeholder ("L")
+    deadline = time.time() + wait_sec
+    while time.time() < deadline:
+        try:
+            has_chart = card.evaluate(
+                """(c, dates) => {
+                    const gp = c.parentElement?.parentElement || c.parentElement || c;
+                    const svg = gp.querySelector("svg");
+                    if (!svg) return false;
+                    const texts = Array.from(svg.querySelectorAll("text")).map(t => (t.textContent || "").trim().toLowerCase());
+                    return texts.some(t => dates.includes(t));
+                }""",
+                date_variants,
+            )
+            if has_chart:
+                break
+        except Exception:
+            break
+        time.sleep(0.4)
+
+    try:
+        val = card.evaluate(
+            """(c, dates) => {
+                const gp = c.parentElement?.parentElement || c.parentElement || c;
+                const svg = gp.querySelector("svg");
+                if (!svg) return null;
+                const items = Array.from(svg.querySelectorAll("text")).map(t => {
+                    const r = t.getBoundingClientRect();
+                    return {
+                        text: (t.textContent || "").trim().replace(/\\s+/g, " ").toLowerCase(),
+                        cy: r.y + r.height / 2,
+                        h: r.height,
+                        w: r.width
+                    };
+                }).filter(x => x.w > 0 && x.h > 0);
+                const todayTick = items.find(x => dates.includes(x.text));
+                if (!todayTick) return null;
+                let maxVal = null;
+                for (const item of items) {
+                    if (Math.abs(item.cy - todayTick.cy) > 14) continue;
+                    const m = item.text.match(/^(\\d+(?:\\.\\d+)?)\\s*(?:min|minute|minutes|mins)$/);
+                    if (m) {
+                        const n = parseFloat(m[1]);
+                        if (maxVal === null || n > maxVal) maxVal = n;
+                    }
+                }
+                return maxVal;
+            }""",
+            date_variants,
+        )
+        return float(val) if val is not None else None
+    except Exception:
+        return None
+
+
 def _handle_number_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
     in_sel = str(rule.get("input_selector", ""))
     sub_sel = str(rule.get("submit_selector", ""))
@@ -203,6 +264,8 @@ def _handle_number_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -
             min_threshold = None
 
         existing_val = _extract_tracked_value_today(context_text, date_variants)
+        if existing_val is None:
+            existing_val = _extract_chart_value_today(card, date_variants)
         if existing_val is not None and min_threshold is not None and existing_val >= min_threshold:
             print(
                 f"[trackers] '{label}' already tracked ({existing_val:g} >= {min_threshold:g}) today -> skipping."
