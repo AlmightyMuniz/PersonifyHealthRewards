@@ -49,7 +49,7 @@ activities:
   trackers:
     enabled: true
     url: "https://app.personifyhealth.com/#/healthyhabits"
-    # All 12 solo trackers discovered on your portal.
+    # Active solo trackers discovered on your portal.
     # Change action to "skip" for any tracker you don't want automated.
     rules:
       # Mindful Moment: logs 60 mindful minutes if not already >= 60 today
@@ -61,6 +61,10 @@ activities:
         value: "60"
         min_value: 60
       - match: "Mindful Minute"
+        action: "yes"
+      - match: "Better Boundaries"
+        action: "yes"
+      - match: "Maintain, Don't Gain"
         action: "yes"
       - match: "Be Kind"
         action: "yes"

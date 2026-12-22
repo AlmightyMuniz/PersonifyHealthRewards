@@ -91,11 +91,31 @@ fi
 LOG_FILE="${DATA_DIR}/background_log.txt"
 touch "${LOG_FILE}"
 
-printenv | grep -E '^(TZ|HOME|PATH|PYTHONUNBUFFERED|PLAYWRIGHT_BROWSERS_PATH|DATA_DIR|CONFIG_PATH|DISCORD_WEBHOOK_URL|SCHEDULE_WINDOW_START|SCHEDULE_JITTER_MINUTES|PERSONIFY_EMAIL|PERSONIFY_PASSWORD)=' > /etc/environment || true
+# Keep background log bounded on container restart
+if [ "$(wc -l < "${LOG_FILE}")" -gt 2000 ]; then
+    tail -n 2000 "${LOG_FILE}" > "${LOG_FILE}.tmp" && mv "${LOG_FILE}.tmp" "${LOG_FILE}"
+fi
 
-echo "${CRON_SCHEDULE} root cd /app && xvfb-run -a --server-args=\"-screen 0 1280x900x24\" /usr/local/bin/python -m src.cli --headed ${CRON_ARGS} >> ${LOG_FILE} 2>&1" > /etc/cron.d/personify
+# Write secrets to a root-only env file sourced by cron (instead of world-readable /etc/environment)
+python -c '
+import os, shlex
+keys = [
+    "TZ", "HOME", "PATH", "PYTHONUNBUFFERED", "PLAYWRIGHT_BROWSERS_PATH",
+    "DATA_DIR", "CONFIG_PATH", "DISCORD_WEBHOOK_URL",
+    "SCHEDULE_WINDOW_START", "SCHEDULE_JITTER_MINUTES",
+    "PERSONIFY_EMAIL", "PERSONIFY_PASSWORD",
+]
+lines = [f"export {k}={shlex.quote(os.environ[k])}" for k in keys if k in os.environ]
+with open("/root/.personify.env", "w", encoding="utf-8") as fh:
+    fh.write("\n".join(lines) + "\n")
+'
+chmod 600 /root/.personify.env
+
+cat <<EOF > /etc/cron.d/personify
+SHELL=/bin/bash
+${CRON_SCHEDULE} root . /root/.personify.env && cd /app && xvfb-run -a --server-args="-screen 0 1280x900x24" /usr/local/bin/python -m src.cli --headed ${CRON_ARGS} >> ${LOG_FILE} 2>&1
+EOF
 chmod 0644 /etc/cron.d/personify
-crontab /etc/cron.d/personify
 
 echo "[entrypoint] Cron scheduled: '${CRON_SCHEDULE}' (TZ=${TZ:-UTC})"
 echo "[entrypoint] Tailing ${LOG_FILE}..."

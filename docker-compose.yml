@@ -6,6 +6,7 @@ services:
     container_name: personify-health-rewards
     platform: linux/amd64
     restart: unless-stopped
+    init: true
     shm_size: "2gb"
     ports:
       - "${NOVNC_PORT:-6080}:6080"

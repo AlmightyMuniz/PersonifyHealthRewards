@@ -57,7 +57,13 @@ def _click_unpressed_button(card: Locator, selectors: list[str], dry_run: bool) 
                     continue
                 aria_pressed = (candidate.get_attribute("aria-pressed") or "").lower()
                 cls = (candidate.get_attribute("class") or "").lower()
-                if aria_pressed == "true" or "is-selected" in cls or "active" in cls.split():
+                cls_tokens = cls.split()
+                if (
+                    aria_pressed == "true"
+                    or "is-selected" in cls
+                    or "active" in cls_tokens
+                    or "is-primary" in cls_tokens
+                ):
                     return False
                 if not dry_run:
                     candidate.scroll_into_view_if_needed()
@@ -136,7 +142,19 @@ def _handle_sleep_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) ->
     return True
 
 
+def _is_mood_tracked_today(context_text: str, date_variants: list[str] | None = None) -> bool:
+    """Return True if past mood history already includes an entry for today."""
+    if not context_text:
+        return False
+    lowered = context_text.lower()
+    variants = date_variants if date_variants is not None else _today_date_variants()
+    return any(f"mood tracked on {d}" in lowered for d in variants)
+
+
 def _handle_mood_tracker(card: Locator, rule: dict[str, Any], dry_run: bool) -> bool:
+    if _is_mood_tracked_today(_get_card_context_text(card)):
+        print("[trackers] Mood already tracked today -> skipping.")
+        return False
     sel = str(rule.get("selector", "#mood-icon-button-5-id"))
     btn = card.locator(sel)
     if btn.count() == 0 or not btn.first.is_visible():

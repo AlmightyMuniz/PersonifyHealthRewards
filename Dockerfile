@@ -22,6 +22,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && playwright install --with-deps chromium
 
 COPY src/ /app/src/
+COPY tests/ /app/tests/
 COPY config.example.yaml /app/config.example.yaml
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
