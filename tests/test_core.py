@@ -36,6 +36,8 @@ from src.activities.trackers import (
     _is_workout_tracked_today,
     _today_date_variants,
 )
+import yaml
+
 from src.config import merge_config
 from src.runner import _format_rewards_fields, _prune_old_screenshots, _trim_log_file
 
@@ -96,6 +98,64 @@ class TestConfigMerge(unittest.TestCase):
         override = {"activities": {"journeys": {"active_journey_selectors": [".custom-active"]}}}
         merged = merge_config(defaults, override)
         self.assertEqual(merged["activities"]["journeys"]["active_journey_selectors"], [".custom-active"])
+
+    def test_tracker_enabled_flag_merge(self) -> None:
+        defaults = {
+            "activities": {
+                "trackers": {
+                    "rules": [
+                        {
+                            "match": "Get Some Sleep",
+                            "enabled": False,
+                            "action": "sleep",
+                            "min_threshold_hours": 7,
+                            "hours": 9,
+                            "minutes": 0,
+                        }
+                    ]
+                }
+            }
+        }
+        legacy_override = {
+            "activities": {
+                "trackers": {
+                    "rules": [
+                        {
+                            "match": "Get Some Sleep",
+                            "action": "sleep",
+                            "min_threshold_hours": 7,
+                            "hours": 9,
+                            "minutes": 0,
+                        }
+                    ]
+                }
+            }
+        }
+        explicit_enable_override = {
+            "activities": {
+                "trackers": {
+                    "rules": [
+                        {
+                            "match": "Get Some Sleep",
+                            "enabled": True,
+                            "action": "sleep",
+                        }
+                    ]
+                }
+            }
+        }
+        merged_legacy = merge_config(defaults, legacy_override)
+        self.assertFalse(merged_legacy["activities"]["trackers"]["rules"][0]["enabled"])
+
+        merged_enabled = merge_config(defaults, explicit_enable_override)
+        self.assertTrue(merged_enabled["activities"]["trackers"]["rules"][0]["enabled"])
+
+    def test_default_config_disables_sleep_tracker(self) -> None:
+        cfg_path = Path(__file__).resolve().parent.parent / "config.example.yaml"
+        data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+        rules = data["activities"]["trackers"]["rules"]
+        sleep_rule = next(r for r in rules if r.get("match") == "Get Some Sleep")
+        self.assertIs(sleep_rule.get("enabled"), False)
 
 
 class TestTrackerHelpers(unittest.TestCase):

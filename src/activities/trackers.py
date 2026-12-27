@@ -454,6 +454,11 @@ def run_trackers(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str,
                 if not needle or needle not in haystack:
                     continue
 
+                if not rule.get("enabled", True):
+                    print(f"[trackers] '{rule.get('match')}' disabled -> skipping.")
+                    matched_rules.add(rule_idx)
+                    break
+
                 if action == "skip":
                     matched_rules.add(rule_idx)
                     break

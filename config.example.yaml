@@ -78,8 +78,9 @@ activities:
         action: "yes"
       - match: "Daily Plank Challenge"
         action: "yes"
-      # Sleep: if unrecorded or < 7h, logs 9h 0m (11pm - 8am)
+      # Sleep: disabled until further notice (set enabled: true to log 9h 0m if unrecorded or < 7h)
       - match: "Get Some Sleep"
+        enabled: false
         action: "sleep"
         min_threshold_hours: 7
         hours: 9
