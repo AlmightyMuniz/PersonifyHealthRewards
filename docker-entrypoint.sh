@@ -104,6 +104,8 @@ keys = [
     "DATA_DIR", "CONFIG_PATH", "DISCORD_WEBHOOK_URL",
     "SCHEDULE_WINDOW_START", "SCHEDULE_JITTER_MINUTES",
     "PERSONIFY_EMAIL", "PERSONIFY_PASSWORD",
+    "NOVNC_PORT", "NOVNC_PUBLIC_URL",
+    "MANUAL_ASSIST_ENABLED", "MANUAL_ASSIST_TIMEOUT_MINUTES",
 ]
 lines = [f"export {k}={shlex.quote(os.environ[k])}" for k in keys if k in os.environ]
 with open("/root/.personify.env", "w", encoding="utf-8") as fh:

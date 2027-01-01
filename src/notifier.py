@@ -16,6 +16,7 @@ def send_discord_notification(
     color: int = 0x2ECC71,
     fields: Optional[list[dict[str, object]]] = None,
     screenshot_path: Optional[Path] = None,
+    url: Optional[str] = None,
 ) -> bool:
     """Send an embed message (and optional PNG screenshot) to a Discord webhook."""
     if not webhook_url:
@@ -26,6 +27,8 @@ def send_discord_notification(
         "description": description,
         "color": color,
     }
+    if url:
+        embed["url"] = url
     if fields:
         embed["fields"] = fields
 

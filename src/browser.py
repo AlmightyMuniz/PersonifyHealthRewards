@@ -70,7 +70,7 @@ def is_login_required(page: Page, cfg: AppConfig) -> bool:
     return False
 
 
-def _is_authenticated_dashboard(page: Page, cfg: AppConfig) -> bool:
+def is_authenticated_dashboard(page: Page, cfg: AppConfig) -> bool:
     """Return True only once the authenticated portal UI is visibly rendered."""
     if is_login_required(page, cfg):
         return False
@@ -84,6 +84,9 @@ def _is_authenticated_dashboard(page: Page, cfg: AppConfig) -> bool:
         )
     except Exception:
         return False
+
+
+_is_authenticated_dashboard = is_authenticated_dashboard
 
 
 def interactive_login(cfg: AppConfig, timeout_sec: int = 600) -> bool:

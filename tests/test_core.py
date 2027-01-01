@@ -38,7 +38,8 @@ from src.activities.trackers import (
 )
 import yaml
 
-from src.config import merge_config
+from src.config import AppConfig, merge_config
+from src.manual_assist import _AssistState, _make_handler, build_assist_url
 from src.runner import _format_rewards_fields, _prune_old_screenshots, _trim_log_file
 
 
@@ -269,6 +270,82 @@ class TestRunnerHelpers(unittest.TestCase):
             lines = log_path.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 10)
             self.assertEqual(lines[-1], "line 49")
+
+
+class TestManualAssist(unittest.TestCase):
+    def test_build_assist_url_strips_trailing_slash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            cfg = AppConfig(
+                data_dir=d,
+                profile_dir=d,
+                screenshot_dir=d,
+                state_file=d / "state.json",
+                config_path=d / "config.yaml",
+                discord_webhook_url="",
+                schedule_window_start="",
+                schedule_jitter_minutes=15,
+                novnc_public_url="http://192.168.1.2:6080/",
+            )
+            self.assertEqual(build_assist_url(cfg), "http://192.168.1.2:6080")
+
+    def test_assist_state_accepts_first_action_only(self) -> None:
+        st = _AssistState(title="Err", detail="boom", deadline=time.monotonic() + 60, allow_skip=True)
+        self.assertTrue(st.set_action("retry"))
+        self.assertFalse(st.set_action("abort"))
+        self.assertEqual(st.action, "retry")
+        st.finish("retry")
+        snap = st.snapshot()
+        self.assertFalse(snap["active"])
+        self.assertEqual(snap["result"], "retry")
+
+    def test_assist_http_endpoints(self) -> None:
+        import json
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            st = _AssistState(title="Step Failed", detail="Timeout", deadline=time.monotonic() + 60, allow_skip=False)
+            handler_cls = _make_handler(st, Path(tmp), ws_port=6081)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                html = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode("utf-8")
+                self.assertIn("Retry &amp; Resume", html)
+
+                status = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5).read())
+                self.assertTrue(status["active"])
+                self.assertFalse(status["allow_skip"])
+
+                # skip disallowed when allow_skip=False
+                req_skip = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/action",
+                    data=json.dumps({"action": "skip"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req_skip, timeout=5)
+                self.assertEqual(ctx.exception.code, 400)
+
+                # retry allowed
+                req_retry = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/action",
+                    data=json.dumps({"action": "retry"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                resp = json.loads(urllib.request.urlopen(req_retry, timeout=5).read())
+                self.assertTrue(resp["ok"])
+                self.assertEqual(st.action, "retry")
+            finally:
+                server.shutdown()
+                server.server_close()
+                t.join(timeout=2)
 
 
 if __name__ == "__main__":

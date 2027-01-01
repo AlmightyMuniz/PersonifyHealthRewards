@@ -122,6 +122,9 @@ class AppConfig:
     schedule_jitter_minutes: int
     personify_email: str = ""
     personify_password: str = ""
+    manual_assist_enabled: bool = True
+    manual_assist_timeout_minutes: int = 15
+    novnc_public_url: str = "http://192.168.1.2:6080"
     raw: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -169,6 +172,12 @@ def load_config() -> AppConfig:
 
     raw = merge_config(defaults, override)
 
+    manual_assist_raw = os.environ.get("MANUAL_ASSIST_ENABLED", "true").strip().lower()
+    manual_assist_enabled = manual_assist_raw not in {"0", "false", "no", "off"}
+    manual_assist_timeout_minutes = int(os.environ.get("MANUAL_ASSIST_TIMEOUT_MINUTES", "15") or 15)
+    novnc_port = os.environ.get("NOVNC_PORT", "6080").strip() or "6080"
+    novnc_public_url = os.environ.get("NOVNC_PUBLIC_URL", f"http://192.168.1.2:{novnc_port}").strip()
+
     return AppConfig(
         data_dir=data_dir,
         profile_dir=profile_dir,
@@ -180,5 +189,8 @@ def load_config() -> AppConfig:
         schedule_jitter_minutes=int(os.environ.get("SCHEDULE_JITTER_MINUTES", "15") or 15),
         personify_email=os.environ.get("PERSONIFY_EMAIL", "").strip(),
         personify_password=os.environ.get("PERSONIFY_PASSWORD", ""),
+        manual_assist_enabled=manual_assist_enabled,
+        manual_assist_timeout_minutes=manual_assist_timeout_minutes,
+        novnc_public_url=novnc_public_url,
         raw=raw,
     )

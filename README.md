@@ -79,3 +79,6 @@ Automated daily rewards and tracker runner for `app.personifyhealth.com` (Person
 | `RUN_ON_START` | Run immediately on container startup (`true`/`false`) | `false` |
 | `DISCORD_WEBHOOK_URL` | Discord webhook URL for summaries and failure screenshots | *(empty)* |
 | `NOVNC_PORT` | Host port for the on-demand noVNC login UI | `6080` |
+| `NOVNC_PUBLIC_URL` | Base URL sent in Discord error alerts to open the live browser | `http://192.168.1.2:6080` |
+| `MANUAL_ASSIST_ENABLED` | Pause on any error and expose on-demand noVNC with Resume/Skip/Abort buttons | `true` |
+| `MANUAL_ASSIST_TIMEOUT_MINUTES` | How long to wait during manual assist before aborting and closing VNC | `15` |
