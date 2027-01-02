@@ -38,6 +38,27 @@ def _get_card_title(scope: Locator) -> str:
     return ""
 
 
+def _wait_for_board_cards(page: Page, timeout_ms: int = 30000) -> bool:
+    """Wait for the Home card carousel to render, reloading once if it stalls."""
+    for attempt in range(2):
+        try:
+            page.wait_for_selector("genesis-frontend-board-card", timeout=timeout_ms)
+            return True
+        except Exception:
+            if attempt == 0:
+                print(
+                    f"[daily_cards] Timed out waiting for genesis-frontend-board-card "
+                    f"after {timeout_ms // 1000}s; reloading page and retrying once..."
+                )
+                try:
+                    page.reload(wait_until="domcontentloaded")
+                except Exception as exc:
+                    print(f"[daily_cards] Reload failed: {exc}")
+                    return False
+    print(f"[daily_cards] Timed out waiting for genesis-frontend-board-card after reload ({timeout_ms // 1000}s).")
+    return False
+
+
 def run_daily_cards(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[str, int]:
     """Complete all available Daily Cards in the Home carousel across up to 2 passes."""
     section = cfg.activities.get("daily_cards", {})
@@ -46,6 +67,7 @@ def run_daily_cards(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[s
 
     url = section.get("url", cfg.portal.get("home_url", "https://app.personifyhealth.com/#/home"))
     max_cards = int(section.get("max_cards", 12))
+    card_wait_timeout_ms = int(section.get("card_wait_timeout_ms", 30000))
     container_selectors = section.get("card_container_selectors", ["genesis-frontend-board-card"])
     button_selectors = section.get("complete_button_selectors", [])
     prev_selectors = section.get(
@@ -58,11 +80,8 @@ def run_daily_cards(page: Page, cfg: AppConfig, dry_run: bool = False) -> dict[s
         page.goto(url, wait_until="domcontentloaded")
         human_pause(cfg)
 
-    try:
-        page.wait_for_selector("genesis-frontend-board-card", timeout=15000)
-    except Exception:
-        print("[daily_cards] Timed out waiting for genesis-frontend-board-card.")
-        return {"completed": 0, "skipped": 0}
+    if not _wait_for_board_cards(page, timeout_ms=card_wait_timeout_ms):
+        return {"completed": 0, "skipped": 0, "timed_out": 1}
 
     human_pause(cfg, multiplier=0.8)
     dismiss_modals(page)

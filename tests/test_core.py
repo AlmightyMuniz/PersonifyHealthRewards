@@ -24,6 +24,7 @@ except ImportError:
     sys.modules.setdefault("playwright", _pw)
     sys.modules.setdefault("playwright.sync_api", _pw_sync)
 
+from src.activities.daily_cards import _wait_for_board_cards
 from src.activities.rewards import (
     format_milestone_text,
     parse_earnings_history_today,
@@ -40,7 +41,7 @@ import yaml
 
 from src.config import AppConfig, merge_config
 from src.manual_assist import _AssistState, _make_handler, build_assist_url
-from src.runner import _format_rewards_fields, _prune_old_screenshots, _trim_log_file
+from src.runner import _daily_cards_zero_warning, _format_rewards_fields, _prune_old_screenshots, _trim_log_file
 
 
 class TestConfigMerge(unittest.TestCase):
@@ -260,6 +261,35 @@ class TestRunnerHelpers(unittest.TestCase):
             self.assertEqual(removed, 1)
             self.assertFalse(old_file.exists())
             self.assertTrue(new_file.exists())
+
+    def test_daily_cards_zero_warning_distinguishes_timeout(self) -> None:
+        self.assertIn("timed out", _daily_cards_zero_warning(True).lower())
+        self.assertIn("selector change", _daily_cards_zero_warning(False).lower())
+
+    def test_wait_for_board_cards_reloads_once_on_timeout(self) -> None:
+        class FakePage:
+            def __init__(self, fail_attempts: int) -> None:
+                self.fail_attempts = fail_attempts
+                self.waits = 0
+                self.reloads = 0
+
+            def wait_for_selector(self, selector: str, timeout: int = 0) -> None:
+                self.waits += 1
+                if self.waits <= self.fail_attempts:
+                    raise TimeoutError("timed out")
+
+            def reload(self, wait_until: str = "domcontentloaded") -> None:
+                self.reloads += 1
+
+        page_recovers = FakePage(fail_attempts=1)
+        self.assertTrue(_wait_for_board_cards(page_recovers, timeout_ms=1000))  # type: ignore[arg-type]
+        self.assertEqual(page_recovers.waits, 2)
+        self.assertEqual(page_recovers.reloads, 1)
+
+        page_stays_stuck = FakePage(fail_attempts=2)
+        self.assertFalse(_wait_for_board_cards(page_stays_stuck, timeout_ms=1000))  # type: ignore[arg-type]
+        self.assertEqual(page_stays_stuck.waits, 2)
+        self.assertEqual(page_stays_stuck.reloads, 1)
 
     def test_trim_log_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

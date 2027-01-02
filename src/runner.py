@@ -213,6 +213,18 @@ def _pause_for_error(
     return action, shot
 
 
+def _daily_cards_zero_warning(timed_out: bool) -> str:
+    if timed_out:
+        return (
+            "Daily Cards timed out waiting for the Home card carousel to load "
+            "(check screenshot for a loading spinner or outage)."
+        )
+    return (
+        "Daily Cards returned 0 on the first run of the day "
+        "(check screenshot for a new modal or selector change)."
+    )
+
+
 def _build_description(base: str, level_up_line: str | None = None, warnings: list[str] | None = None) -> str:
     parts: list[str] = []
     if level_up_line:
@@ -390,14 +402,16 @@ def run_automation(
                 dc_retries = 0
                 while True:
                     try:
-                        page.goto(home_url, wait_until="domcontentloaded")
+                        if page.url.rstrip("/") == home_url.rstrip("/"):
+                            page.reload(wait_until="domcontentloaded")
+                        else:
+                            page.goto(home_url, wait_until="domcontentloaded")
                         time.sleep(2.0)
                         retry_outcome = run_daily_cards(page, cfg, dry_run=False)
                         results["Daily Cards"] = retry_outcome.get("completed", 0)
                         if results["Daily Cards"] == 0:
                             warnings.append(
-                                "Daily Cards returned 0 on the first run of the day "
-                                "(check screenshot for a new modal or selector change)."
+                                _daily_cards_zero_warning(bool(retry_outcome.get("timed_out", 0)))
                             )
                             warning_screenshot = _capture_failure_screenshot(page, cfg, "daily_cards_zero")
                         break
